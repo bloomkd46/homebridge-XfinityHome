@@ -1,4 +1,4 @@
-import { Device } from 'xfinityhome';
+import type { Device } from 'xfinityhome';
 
 
 /**
@@ -28,4 +28,5 @@ export type CONFIG = {
   logWatchdogErrors?: boolean;
   hideUnsupportedDeviceWarnings?: boolean;
   platform: 'XfinityHomePlatform';
+  bypassSwitches?: boolean;
 };

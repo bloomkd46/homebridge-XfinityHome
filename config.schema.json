@@ -66,6 +66,14 @@
         "required": false,
         "placeholder": false,
         "description": "For Debugging Purposes"
+      },
+      "bypassSwitches": {
+        "title": "Bypass Switches",
+        "type": "boolean",
+        "required": false,
+        "placeholder": false,
+        "description": "Add a Switch service to contact and motion sensors so they can be bypassed from HomeKit apps and Home Assistant.",
+        "default": false
       }
     }
   }
