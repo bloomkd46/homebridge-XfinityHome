@@ -28,4 +28,5 @@ export type CONFIG = {
   logWatchdogErrors?: boolean;
   hideUnsupportedDeviceWarnings?: boolean;
   platform: 'XfinityHomePlatform';
+  bypassSwitches?: boolean;
 };

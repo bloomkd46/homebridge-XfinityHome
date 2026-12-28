@@ -50,6 +50,9 @@ export class XfinityHomePlatform implements DynamicPlatformPlugin {
     public readonly api: API,
   ) {
     this.config = config as unknown as PlatformConfig & CONFIG;
+    
+    this.log.warn('### XfinityHomePlatform MARKER loaded from', __dirname);
+
     this.Service = this.api.hap.Service;
     this.Characteristic = this.api.hap.Characteristic;
     this.CustomCharacteristic = CustomCharacteristics(this.api.hap);

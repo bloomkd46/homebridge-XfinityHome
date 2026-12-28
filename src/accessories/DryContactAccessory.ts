@@ -9,6 +9,7 @@ import Accessory from './Accessory';
 
 export default class DryContactAccessory extends Accessory {
   protected temperatureService?: Service;
+  private bypassSwitch?: Service;
 
   constructor(
     private readonly platform: XfinityHomePlatform,
@@ -41,6 +42,23 @@ export default class DryContactAccessory extends Accessory {
     this.service.getCharacteristic(this.platform.Characteristic.StatusFault)
       .onGet(this.getFaulted.bind(this))
       .on('change', this.notifyFaultedChange.bind(this));
+
+    if (this.platform.config.bypassSwitches ?? false) {
+      this.bypassSwitch = this.accessory.getServiceById(this.platform.Service.Switch, 'Bypass') ??
+        this.accessory.addService(this.platform.Service.Switch, this.device.device.name + ' Bypass', 'Bypass');
+
+      if (!this.bypassSwitch) {
+        this.log('info', 'Adding Bypass Support');
+      }
+      this.bypassSwitch.setCharacteristic(this.platform.Characteristic.Name, this.device.device.name + ' Bypass');
+      this.bypassSwitch.getCharacteristic(this.platform.Characteristic.On)
+        .onGet(this.getBypassed.bind(this))
+        .onSet(this.setBypassed.bind(this))
+        .updateValue(Boolean(this.device.device.properties.isBypassed));
+    } else if (this.accessory.getServiceById(this.platform.Service.Switch, 'Bypass')) {
+      this.log('warn', 'Removing Bypass Support');
+      this.accessory.removeService(this.accessory.getServiceById(this.platform.Service.Switch, 'Bypass')!);
+    }
 
     if ('temperature' in this.device.device.properties && (this.platform.config.temperatureSensors ?? true)) {
       this.temperatureService = this.accessory.getService(platform.Service.TemperatureSensor);
@@ -83,7 +101,7 @@ export default class DryContactAccessory extends Accessory {
       }
       if (event.mediaType === 'event/zoneUpdated') {
         this.device.device.properties.isBypassed = event.metadata.isBypassed === 'true';
-        this.service.updateCharacteristic(this.platform.Characteristic.StatusActive, this.getActive());
+        this.syncBypassState();
       }
       if ('sensorTemperature' in event.metadata) {
         this.device.device.properties.temperature = JSON.parse(event.metadata.sensorTemperature);
@@ -97,19 +115,13 @@ export default class DryContactAccessory extends Accessory {
       this.service.updateCharacteristic(this.platform.Characteristic.StatusFault, this.getFaulted());
       this.service.updateCharacteristic(this.platform.Characteristic.StatusLowBattery, this.getLowBattery());
       this.service.updateCharacteristic(this.platform.Characteristic.ContactSensorState, await this.getContactDetected(true));
-      this.service.updateCharacteristic(this.platform.Characteristic.StatusActive, this.getActive());
+      this.syncBypassState();
       this.temperatureService?.updateCharacteristic(this.platform.Characteristic.CurrentTemperature, this.getTemperature());
 
       this.accessory.context.logPath = this.logPath;
       this.accessory.context.device = newState;
       this.accessory.context.refreshToken = this.platform.xhome.refreshToken;
       this.platform.api.updatePlatformAccessories([this.accessory]);
-
-      if (this.device.device.trouble.length && (!this.getTampered() && !this.getLowBattery())) {
-        this.log('warn', 'Unknown trouble detected!');
-        this.log('warn', 'Please open an issue about this.');
-        this.log('warn', JSON.stringify(this.device.device.trouble, null, 2));
-      }
     };
   }
 
@@ -143,17 +155,42 @@ export default class DryContactAccessory extends Accessory {
   }
 
   private getActive(): CharacteristicValue {
-    return !this.device.device.properties.isBypassed;
+    return !this.getBypassed();
   }
 
   private async setActive(value: CharacteristicValue): Promise<void> {
-    this.device.device.properties.isBypassed = !value;
-    try {
-      await this.device.bypass(!value);
-    } catch (err) {
-      this.log('error', `Failed To ${!value ? 'Bypass' : 'Activate'} With Error:`, err);
-      return Promise.reject(new this.StatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE));
+    await this.setBypassState(!value);
+  }
+
+  private getBypassed(): CharacteristicValue {
+    return Boolean(this.device.device.properties.isBypassed);
+  }
+
+  private async setBypassed(value: CharacteristicValue): Promise<void> {
+    await this.setBypassState(Boolean(value));
+  }
+
+  private syncBypassState(): void {
+    const bypassed = Boolean(this.device.device.properties.isBypassed);
+    this.service.updateCharacteristic(this.platform.Characteristic.StatusActive, !bypassed);
+    this.bypassSwitch?.updateCharacteristic(this.platform.Characteristic.On, bypassed);
+  }
+
+  private async setBypassState(bypass: boolean): Promise<void> {
+    if (bypass === Boolean(this.device.device.properties.isBypassed)) {
+      return;
     }
+
+    try {
+      await this.device.bypass(bypass);
+    } catch (err) {
+      this.log('error', `Failed To ${bypass ? 'Bypass' : 'Activate'} With Error:`, err);
+      this.syncBypassState(); // snap the UI back to the real state
+      throw new this.StatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    }
+
+    this.device.device.properties.isBypassed = bypass;
+    this.syncBypassState();
   }
 
   private async notifyActiveChange(value: CharacteristicChange): Promise<void> {
